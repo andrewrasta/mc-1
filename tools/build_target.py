@@ -36,7 +36,12 @@ if dsp_optimization not in ('-Os','-O2'): raise SystemExit('MC_DSP_OPTIMIZATION 
 if not (tc/'pi32v2/bin/clang').exists(): raise SystemExit('Set JIELI_TOOLCHAIN to the official JieLi Linux toolchain. No target image was built.')
 voice_flags=['-DMC_VOICES='+str(int(voices)),'-DMC_WORKER_VOICES='+str(int(worker_voices)),
              '-DMC_VOICE_PROBE='+voice_probe]
-app_flags=voice_flags+(['-DMC_PERF_PROBE=1'] if probe=='1' else [])+['-DMC_PLAY_LED_PULSE='+pulse]
+board=os.environ.get('BOARD','fm1')
+model=os.environ.get('MODEL','pro')
+board_flags=['-DBOARD_SMK37=1'] if board=='smk37' else []
+if board=='smk37' and model=='elite': board_flags.append('-DSMK_MODEL_ELITE=1')
+if board=='smk37' and model=='mke': board_flags.append('-DSMK_MODEL_MKE=1')
+app_flags=voice_flags+board_flags+(['-DMC_PERF_PROBE=1'] if probe=='1' else [])+['-DMC_PLAY_LED_PULSE='+pulse]
 app_flags+=['-DMC_DUAL_WL82=1','-DMC_DUAL_CORE='+dual,'-DMC_RENDER_PROFILE='+profile,'-DMC_CPU1_TRACE='+trace]
 if dsp_optimization=='-O2': app_flags+=['-DMC_DSP_SPLIT=1']
 def run(tool,*args):
@@ -47,7 +52,7 @@ def run(tool,*args):
 try:
     version=run('pi32v2/bin/clang','--version')
     for source,name in [('firmware/crt0.S','crt0'),('firmware/hal/fm1_vec.S','vec'),('firmware/hal/fm1_isr.S','isr'),('firmware/app.c','app'),('firmware/update/ota_flash.c','ota_flash')]:
-        print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function',*(app_flags if name=='app' else []),'-Ifirmware/hal','-Isrc','-c',source,'-o',f'build/{name}.o'),end='')
+        print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function',*(app_flags if name=='app' else board_flags),'-Ifirmware/hal','-Isrc','-c',source,'-o',f'build/{name}.o'),end='')
     objects=['build/crt0.o','build/vec.o','build/isr.o','build/app.o','build/ota_flash.o']
     if dual=='1':
         print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-c','firmware/hal/fm1_cpu1.S','-o','build/cpu1.o'),end='')
@@ -77,7 +82,8 @@ try:
         image.extend(b'\xff'*(off-len(image)));image.extend(data)
     image.extend(b'\xff'*(-len(image)%4))
     assert sym('_start')==0x02000120 and image[:4]==bytes.fromhex('04818000'), 'Invalid entry'
-    assert len(image)<=0x8dfbc, 'Flash app slot overflow'
+    app_slot_limit=0x97fbc if board=='smk37' else 0x8dfbc
+    assert len(image)<=app_slot_limit, 'Flash app slot overflow'
     assert not re.search(r'\bcall\b',ram), 'Flash-off RAM code contains calls'
     used=sym('_bss_end')-0x01c08000; pool=sym('_pool_end')-sym('_pool_start')
     assert used<=98304 and pool<=0x54000-8192, 'RAM headroom violation'

@@ -54,3 +54,27 @@ int mc_store_save(const McStorage *io,const McProject *p) {
     }
     return 0;
 }
+#if defined(BOARD_SMK37) && BOARD_SMK37
+_Static_assert(MC_STORE_END == MC_STORE_OWNER, "SMK store A+B must end at owner tag 0xAF000");
+int mc_store_owner_check(const McStorage *io,int *cleared) {
+    static const char fam[]=FELUCCA_DATA_FAMILY;
+    uint8_t tag[16],want[16];
+    unsigned i,erased=1,ours=1;
+    if(cleared)*cleared=0;
+    for(i=0;i<16u;i++)
+        want[i]=i<9u?(uint8_t)"SMK37DATA"[i]:i-9u<sizeof fam-1u?(uint8_t)fam[i-9u]:0u;
+    if(io->read(MC_STORE_OWNER,tag,16))return -1;
+    for(i=0;i<16u;i++) {
+        erased&=tag[i]==0xffu;
+        ours&=tag[i]==want[i];
+    }
+    if(ours)return 0;
+    if(!erased||!FELUCCA_DATA_UNTAGGED_OK) {
+        for(uint32_t off=MC_STORE_A;off<MC_STORE_END;off+=MC_SECTOR)
+            if(io->erase(off))return -1;
+        if(cleared)*cleared=1;
+    }
+    if(io->erase(MC_STORE_OWNER)||io->program(MC_STORE_OWNER,want,16))return -1;
+    return 0;
+}
+#endif

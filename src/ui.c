@@ -512,7 +512,11 @@ void mc_ui_strip_frame(const McEngine *e,const McUi *u,const McUiFrame *f,unsign
         text(&c,14,106,"RX USB",DIM,1);number(&c,62,106,f->received[0]%100000,WHITE);
         text(&c,116,106,"RX TRS",DIM,1);number(&c,164,106,f->received[1]%100000,WHITE);
         text(&c,14,130,"BLE UNAVAILABLE",DIM,1);
+#if defined(BOARD_SMK37) && BOARD_SMK37
+        text(&c,14,151,"K5-K8: TRACK CHANNELS",WHITE,1);
+#else
         text(&c,14,151,"KNOBS: TRACK CHANNELS",WHITE,1);
+#endif
         text(&c,14,173,"LFO: INTERNAL / USB / TRS",WHITE,1);
         for(unsigned k=0;k<4;k++)knob_scaled(&c,k?25+(int)k*60:26,channels[k],e->project.midi_channel[k]+1,16,k==0?0x3317:k==1?0x3d48:k==2?DIM:HIT);
     } else if(u->page==5) {
@@ -602,7 +606,11 @@ void mc_ui_strip_frame(const McEngine *e,const McUi *u,const McUiFrame *f,unsign
         text(&c,14,100,"PATTERN",DIM,1);number(&c,68,100,f->pattern+1,WHITE);
         number(&c,92,100,count,ORANGE);text(&c,116,100,"EVENTS",DIM,1);
         text(&c,14,126,f->recording?"REC ON":"REC OFF",f->recording?ORANGE:WHITE,1);
+#if defined(BOARD_SMK37) && BOARD_SMK37
+        text(&c,14,149,f->automation_full?"AUTOMATION FULL":"PLAY + REC THEN TURN K5-K8",DIM,1);
+#else
         text(&c,14,149,f->automation_full?"AUTOMATION FULL":"PLAY + REC THEN TURN KNOBS",DIM,1);
+#endif
         text(&c,14,173,"EDIT: CLEAR PATTERN",WHITE,1);
     } else if(u->page==2) {
         text(&c,14,42,"GROOVE CONTROL",WHITE,2);

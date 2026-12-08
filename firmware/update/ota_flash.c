@@ -2,6 +2,7 @@
  * Copyright (C) 2026 dspaudio */
 #include "ota_flash.h"
 /* 별도 컴파일 단위의 RAM 드라이버는 staging만 쓴다. 앱 저장 허용목록은 바꾸지 않는다. */
+#undef FL_RANGE_OK
 #define FL_RANGE_OK(off, n) MC_OTA_WRITE_OK(off, n)
 #include "../hal/fm1_flash.h"
 
@@ -10,7 +11,11 @@ static int chip_known;
 int mc_ota_flash_probe(void)
 {
     uint32_t flags = irq_save();
+#if BOARD_SMK37
+    chip_known = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
+#else
     chip_known = FL_FAR(fl_jedec_ram)() == 0x856014u;
+#endif
     irq_restore(flags);
     return chip_known;
 }

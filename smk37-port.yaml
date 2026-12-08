@@ -1,0 +1,50 @@
+# SMK-37 port configuration for MC-1 (https://github.com/dspaudio/mc-1)
+# Ported to the M-Vave SMK-37 by andrii.tsyhanok (ra5ta).
+
+porter: "Ported to the M-Vave SMK-37 by andrii.tsyhanok (ra5ta)."
+
+delivery:
+  kind: upstream_pr
+  branch: smk37
+
+identity:
+  keep_upstream: true
+  package_stem: mc-1-smk37
+  data_family: MC1
+  accept_untagged: false
+
+keys:
+  middle_27: fm1_keys
+  velocity: true
+  outer_10: extend_range
+
+pads:
+  layout: white_keys
+  velocity: true
+  colours: screen_palette
+
+faders:
+  mode: banks
+  soft_takeover: true
+  bank_a: "Track 1..4 levels (Parts 1..3 + Drums)"
+  bank_b: "Track 1..4 pan"
+  bank_c: "Track 1..4 reverb / delay 1 sends (R/D1)"
+  bank_d: "Track 1..4 reverb / delay 2 sends (R/D2)"
+
+wheels:
+  pitch: pitch_bend
+  bend_semitones: 2
+  mod: "vibrato + CC1 / MODW"
+  calibration: auto
+
+knobs:
+  layout: fm1
+
+buttons:
+  base_14: fm1
+  knob_bank: menu
+  fader_bank: fader_bank
+  left_right: page
+
+midi_trs:
+  smk37_out: false

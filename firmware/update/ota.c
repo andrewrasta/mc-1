@@ -21,10 +21,20 @@
  *   ota_show(step, code)       progress / result for the screen
  *   ota_commit(parm)           write RAM record + reset (never returns on hardware)
  */
+#if BOARD_SMK37
+#include "../hal/fm1_cc.h"
+#define OTA_AREA 0x000BB000u                     /* staged loader, 5 x 4 KiB */
+#define OTA_AREA_LEN 0x5000u
+#define OTA_RECORD_SECTOR (OTA_AREA + 0x4000u)
+#define OTA_RES (OTA_AREA + OTA_AREA_LEN - 0x100u)  /* 0xBFF00 = 4K boundary - 256: SPL scan */
+#define OTA_PARM_ID "ota-" SMK_MODEL "_016"
+_Static_assert(OTA_AREA + OTA_AREA_LEN <= 0xC0000u && OTA_AREA >= 0x9D000u, "SMK: OTA area outside the VM");
+#else
 #define OTA_AREA 0x000E0000u                     /* staged loader, 5 x 4 KiB */
 #define OTA_AREA_LEN 0x5000u
 #define OTA_RECORD_SECTOR (OTA_AREA + 0x4000u)
 #define OTA_RES (OTA_AREA + OTA_AREA_LEN - 0x100u)  /* 0xE4F00 = 4K boundary - 256: SPL scan */
+#endif
 #define OTA_LDR_HCRC 0xEBAAu                     /* official update loader (usb_hid_ota.bin) */
 #define OTA_LDR_DCRC 0x5881u
 #define OTA_LDR_LEN 0x4DE1u
@@ -291,6 +301,33 @@ static int ota_erase_verified(uint32_t off)
     return 0;
 }
 
+#if BOARD_SMK37
+#define OTA_SMK_FL_LEN 0x9D000u
+#define OTA_RT_OFF 0x4060u
+#define OTA_RT_LEN 0xC0u
+#define OTA_E_FL_LEN (-15)
+#define OTA_E_USR (-17)
+static int ota_board_check(const uint8_t *hdr, uint32_t fl_off, uint32_t fl_len, uint32_t official)
+{
+    static uint8_t pk[OTA_RT_LEN], dv[OTA_RT_LEN];
+    uint32_t i, nent = ota_rd16(hdr + 8);
+    if (fl_len != OTA_SMK_FL_LEN)
+        return OTA_E_FL_LEN;
+    if (!official)
+        return 0;
+    if (ota_read(fl_off + OTA_RT_OFF, pk, OTA_RT_LEN) || ota_fread(OTA_RT_OFF, dv, OTA_RT_LEN))
+        return -4;
+    if (!ota_memeq(pk, dv, OTA_RT_LEN))
+        return -16;
+    for (i = 0; i < nent && i < 11u; i++) {
+        const uint8_t *e = hdr + 0x40 + i * 0x50u;
+        if (ota_rd16(e) == 50u && (ota_rd32(e + 0x1C) != 0xF4000u || ota_rd32(e + 0x20) != 0xA000u))
+            return OTA_E_USR;
+    }
+    return 0;
+}
+#endif
+
 static int ota_stage(int *started)               /* steps 1..6; 0 = host said success */
 {
     static uint8_t hdr[0x400], b[512], mine[512];
@@ -310,7 +347,12 @@ static int ota_stage(int *started)               /* steps 1..6; 0 = host said su
         return -6;
     len = ota_rd32(b + 8);
     if (ota_crc16(b + 2, 30, 0) != ota_rd16(b) || ota_rd32(b + 4) != 0x20u || b[12] != 0x41u ||
-        len > 0x4000u - 32u || ota_len != len + 0x20u || ota_crc16(b + 0x22, 30, 0) != ota_rd16(b + 0x20) ||
+#if BOARD_SMK37
+        len > OTA_AREA_LEN - 0x200u ||
+#else
+        len > 0x4000u - 32u ||
+#endif
+        ota_len != len + 0x20u || ota_crc16(b + 0x22, 30, 0) != ota_rd16(b + 0x20) ||
         ota_rd32(b + 0x20 + 8) != 0x01C0A800u)
         return -7;
     official = ota_rd16(b) == OTA_LDR_HCRC && ota_rd16(b + 2) == OTA_LDR_DCRC && len == OTA_LDR_LEN;
@@ -318,6 +360,10 @@ static int ota_stage(int *started)               /* steps 1..6; 0 = host said su
         own = ota_memeq(b + i, (const uint8_t *)"FELUCCA-LOADER-1", 16) && ota_rd32(b + 0x20 + 4) <= 0x14000u;
     if (!official && !own)
         return -7;
+#if BOARD_SMK37
+    if ((rc = ota_board_check(hdr, fl_off, fl_len, official)) != 0)
+        return rc;
+#endif
     if (official) {                    /* the official loader writes the head: it must equal ours */
         ota_show(2, 0);
         for (i = 0; i < 0x4000u; i += 512u) {
@@ -403,8 +449,13 @@ static int ota_session(void)
     ota_wr16(parm + 2, 0x5A0Du);
     ota_wr16(parm + 4, 0x5A01u);
     ota_wr16(parm + 6, 0x5441u);
+#if BOARD_SMK37
+    for (i = 0; i < sizeof OTA_PARM_ID - 1u; i++)
+        parm[8 + i] = (uint8_t)OTA_PARM_ID[i];
+#else
     for (i = 0; i < 12u; i++)
         parm[8 + i] = (uint8_t)"ota-FM-1_015"[i];    /* the loader's own USB identity */
+#endif
     ota_wr32(parm + 72, OTA_AREA);
     ota_wr16(parm, ota_crc16(parm + 2, 78, 0));
 #if FELUCCA_OTA_DRYRUN

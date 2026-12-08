@@ -3,8 +3,14 @@
 # Loader wrapping derived from tools/build.py, Copyright (C) 2026
 # Leo Kuroshita (@kurogedelic), Hügelton Instruments.
 """Build app and RAM loader, package pinned SDK assets; never contact hardware."""
-import hashlib,json,os,re,struct
+import argparse,hashlib,json,os,re,struct
 from pathlib import Path
+ap=argparse.ArgumentParser()
+ap.add_argument('--board',default=os.environ.get('BOARD','fm1'))
+ap.add_argument('--model',default=os.environ.get('MODEL','pro'))
+args=ap.parse_args()
+os.environ['BOARD']=args.board
+os.environ['MODEL']=args.model
 import build_target as target
 import fm1pkg_make as pkg
 import lz4blk
@@ -14,8 +20,11 @@ for name,digest in expected.items():
     assert hashlib.sha256((sdk/'cpu/wl82/tools'/name).read_bytes()).hexdigest()==digest, name+' SDK hash mismatch'
 run=target.run
 out=Path('build/loader');out.mkdir(exist_ok=True)
+ldr_flags=['-DBOARD_SMK37=1'] if args.board=='smk37' else []
+if args.board=='smk37' and args.model=='elite': ldr_flags.append('-DSMK_MODEL_ELITE=1')
+if args.board=='smk37' and args.model=='mke': ldr_flags.append('-DSMK_MODEL_MKE=1')
 for source,name in [('firmware/loader/crt0_ldr.S','crt0'),('firmware/loader/loader.c','loader')]:
-    print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function','-Ifirmware/hal','-c',source,'-o',str(out/(name+'.o'))),end='')
+    print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function',*ldr_flags,'-Ifirmware/hal','-c',source,'-o',str(out/(name+'.o'))),end='')
 print(run('pi32v2/bin/ld','--gc-sections','-e','_start','-T','firmware/loader/loader.ld',str(out/'crt0.o'),str(out/'loader.o'),'-o',str(out/'loader.elf')),end='')
 headers=run('common/bin/objdump','-h',str(out/'loader.elf'))
 for line in headers.splitlines():
@@ -43,11 +52,16 @@ ota=head(pkg.crc16(body),32,len(body),0x41)+body
 (out/'ota.bin').write_bytes(ota)
 pkg.SDK=sdk
 app=Path('build/mc-1.app.bin').read_bytes()
-# Retain upstream FM-1_900 identity for the existing M-UPGRADE protocol.
-image=pkg.ufw(pkg.flash_image(app,pkg.KEY),ota,'FM-1_900')
-Path('build/mc-1-EXPERIMENTAL.fwsc').write_bytes(image)
-# A different valid old app forces every changed sector through the loader test.
-old=bytes([app[0]^1])+app[1:]
-Path('build/previous-test-only.fwsc').write_bytes(pkg.ufw(pkg.flash_image(old,pkg.KEY),ota,'FM-1_900'))
-report={'status':'Package format and host loader simulation only; NOT device installed or tested','package_bytes':len(image),'sha256':hashlib.sha256(image).hexdigest(),'app_sha256':hashlib.sha256(app).hexdigest(),'loader_bytes':len(raw),'loader_load':'0x01c0a800','loader_bss_end':re.search(r'^([0-9a-f]+).*\s_bss_end$',syms,re.M)[1],'sdk_commit':'d179b4484759423312073f5fbb232501aa491047','sdk_sha256':expected,'identity':'FM-1_900','app_write_range':'0x4000..0x92fff','record_cleanup_range':'0x93000..0xfbfff (only valid update-record sectors)','app_persistence_range':'0x99000..0xaafff'}
+if args.board=='smk37':
+    ident={'pro':'SMK-37 Pro_900','elite':'SMK-37 Elite_900','mke':'MKE-P37_900'}[args.model]
+    out_name={'pro':'mc-1-smk37.fwsc','elite':'mc-1-smk37-elite.fwsc','mke':'mc-1-smk37-mke.fwsc'}[args.model]
+else:
+    ident='FM-1_900'
+    out_name='mc-1-EXPERIMENTAL.fwsc'
+image=pkg.ufw(pkg.flash_image(app,pkg.KEY,board=args.board),ota,ident)
+Path('build/'+out_name).write_bytes(image)
+if args.board!='smk37':
+    old=bytes([app[0]^1])+app[1:]
+    Path('build/previous-test-only.fwsc').write_bytes(pkg.ufw(pkg.flash_image(old,pkg.KEY),ota,'FM-1_900'))
+report={'status':'Package format and host loader simulation only; NOT device installed or tested','package_bytes':len(image),'sha256':hashlib.sha256(image).hexdigest(),'app_sha256':hashlib.sha256(app).hexdigest(),'loader_bytes':len(raw),'loader_load':'0x01c0a800','loader_bss_end':re.search(r'^([0-9a-f]+).*\s_bss_end$',syms,re.M)[1],'sdk_commit':'d179b4484759423312073f5fbb232501aa491047','sdk_sha256':expected,'identity':ident,'board':args.board,'output':out_name}
 Path('build/package-report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
